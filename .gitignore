@@ -1,0 +1,20 @@
+# Credentials — never commit
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+
+# State & journal (runtime data, not source)
+state/portfolio.json
+journal/logs/
+logs/
+
+# Claude Code local config
+.claude/
+
+# Editor
+.DS_Store
