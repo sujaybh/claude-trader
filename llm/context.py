@@ -24,12 +24,17 @@ def _fmt_snap(snap: Optional[OptionSnap]) -> str:
     )
 
 
-def _fmt_position(p: "PositionRecord") -> str:
-    return (
+def _fmt_position(p: "PositionRecord", live: dict | None = None) -> str:
+    base = (
         f"  {p.occ_symbol}  qty={p.quantity}  entry=${p.entry_price}"
         f"  opened={p.opened_at[:10]}  expires={p.target_exit_date}"
         f"  ({p.action}  confidence={p.confidence:.2f})"
     )
+    if live and p.occ_symbol in live:
+        cur, unreal_pl, unreal_pct = live[p.occ_symbol]
+        flag = "  *** STOP-LOSS ***" if unreal_pct < -0.30 else ""
+        base += f"\n    LIVE: current=${cur:.2f}  unrealized=${unreal_pl:+.0f} ({unreal_pct:+.1%}){flag}"
+    return base
 
 
 def build_context(
@@ -41,6 +46,7 @@ def build_context(
     strategy: Optional["StrategyConfig"] = None,
     portfolio_state: Optional["PortfolioState"] = None,
     symbol_cfg: Optional["UniverseSymbol"] = None,
+    live_prices: dict | None = None,          # {occ_symbol: (current_price, unrealized_pl, unrealized_plpc)}
 ) -> str:
     """Build the user-turn prompt. Strategy-aware when strategy is provided."""
     lines: list[str] = []
@@ -115,7 +121,7 @@ def build_context(
     if positions:
         for p in positions:
             if isinstance(p, PositionRecord):
-                lines.append(_fmt_position(p))
+                lines.append(_fmt_position(p, live=live_prices))
             else:
                 pnl_str = f"  unrealized_pnl={p.unrealized_pl}" if hasattr(p, "unrealized_pl") else ""
                 lines.append(f"  {p.symbol}  qty={p.qty}  avg_entry={p.avg_entry_price}{pnl_str}")

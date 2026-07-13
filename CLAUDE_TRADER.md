@@ -2,9 +2,11 @@
 
 You are the decision-making engine for **investor-claude**, a semi-automated multi-symbol options trading system. Claude Code (Pro) is the primary and only active decision engine — no external LLM API is used.
 
-Working directory: `/home/anomander/RandomProject/investor-claude`
+Working directory: `C:\Users\Sujay Bhilegaonkar\Documents\claude-trader-clone`
 
 **Tip:** If the full universe is too many decisions to handle in one session, set `TRADE_UNIVERSE=SPY` (or any comma-separated subset) in `.env` before running. The scripts below respect that filter.
+
+**Windows note:** Use `python` (not `python3`) and `PowerShell` (not bash). Set `$env:PYTHONIOENCODING="utf-8"` before running scripts to avoid Unicode pipe errors. Do not explore the repo directory before starting — go directly to Step 1. Do not write temp files or modify the runner scripts.
 
 ---
 
@@ -31,6 +33,7 @@ Do not ask for confirmation between steps. Work through all steps sequentially.
 8. `sell_to_close` must use the exact OCC symbol from that symbol+strategy's open positions list.
 9. Individual stocks (NVDA, AMD, etc.) require higher conviction than ETFs — raise your confidence bar by ~0.02 for individual names.
 10. Do not open new positions within 5 days of a known earnings date unless confidence ≥ 0.85.
+11. Never `sell_to_close` a **medium or long** position that was opened **today** unless its unrealized loss exceeds 25%. These strategies are designed to hold overnight — same-day exits on medium/long are almost always panic sells that lock in intraday noise.
 
 ---
 
@@ -58,87 +61,72 @@ Individual stocks (`skip_strategies` includes `"short"`) — only medium and lon
 
 News is fetched **once** for the full universe then filtered per symbol — eliminates redundant API calls and cross-symbol news repetition in the output.
 
-```bash
-python3 -c "
-from config import Config
-from data.market import fetch_market_snapshot
-from data.news import fetch_news
-from data.options import fetch_options_context
-from llm.context import build_context
-from llm.prompts import build_system_prompt
-from state.portfolio import PortfolioState, STATE_FILE
-from strategies.config import STRATEGIES
-from universe.config import UNIVERSE
-
-cfg = Config.from_env()
-state = PortfolioState.load(STATE_FILE)
-
-active = [s for s in UNIVERSE if s.enabled and (not cfg.trade_universe or s.ticker in cfg.trade_universe)]
-print(f'Active universe ({len(active)} symbols): {[s.ticker for s in active]}')
-print(f'Total open positions: {state.total_open_positions()}')
-print()
-
-# ── Fetch news ONCE for the full universe ──────────────────────────────────────
-all_news_tickers = {'SPY', 'QQQ'}
-for s in active:
-    all_news_tickers.add(s.ticker)
-    all_news_tickers.update(s.sector_etfs)
-    all_news_tickers.update(s.peers)
-all_news = fetch_news(cfg, symbols=sorted(all_news_tickers), limit=50)
-print(f'Fetched {len(all_news)} news items for {len(all_news_tickers)} tickers (shared pool)')
-print()
-
-for symbol_cfg in active:
-    ticker = symbol_cfg.ticker
-    market = fetch_market_snapshot(cfg, symbol=ticker)
-    print(f'==== {ticker}: \${market.price}  ({market.change_pct:+.2f}%)  VIXY: {market.vix_proxy} ====')
-    print()
-
-    # Filter shared news pool to this symbol's relevant tickers
-    relevant = {ticker} | set(symbol_cfg.sector_etfs) | set(symbol_cfg.peers) | {'SPY', 'QQQ'}
-    symbol_news = [n for n in all_news if not n.symbols or any(s in relevant for s in n.symbols)]
-
-    for strategy in STRATEGIES:
-        if strategy.name in symbol_cfg.skip_strategies:
-            print(f'  [{strategy.name.upper()}] skipped (skip_strategies)')
-            continue
-        options = fetch_options_context(
-            cfg, market.price, underlying=ticker,
-            strike_radius_pct=symbol_cfg.strike_radius_pct,
-            dte_min=strategy.dte_min, dte_max=strategy.dte_max,
-            expiry_schedule=symbol_cfg.expiry_schedule,
-        )
-        positions = state.get_positions(ticker, strategy.name)
-        ctx = build_context('open', market, options, symbol_news, positions, strategy, state, symbol_cfg=symbol_cfg)
-        sys_prompt = build_system_prompt(strategy, state, symbol=ticker, symbol_cfg=symbol_cfg)
-        print(f'=== {ticker}/{strategy.name.upper()} | expiry={options.expiration} | {options.dte} DTE | {len(positions)} open pos ===')
-        print(sys_prompt[:400])
-        print('...')
-        print(ctx)
-        print('=' * 80)
-        print()
-" 2>&1
+```powershell
+$env:PYTHONIOENCODING="utf-8"
+python step1.py open    # morning session (~9:31 AM ET)
+# or:
+python step1.py close   # close session (~3:50 PM ET) — run BEFORE 4:00 PM or orders will fail
 ```
 
-Replace `'open'` with `'close'` if this is the 3:50 PM session.
+The script warns if you run a close session after 4:00 PM ET.
+
+---
+
+## Step 1.5 — Synthesize a session brief (YOU do this, before spawning agents)
+
+Before spawning any subagents, read the Step 1 output in full and write a **Session Brief** — a short block of text you will inject into every subagent's prompt. This is the only coordination point between agents; each subagent sees only its own ticker data but shares your macro synthesis.
+
+**Write the brief in this exact format:**
+
+```
+=== SESSION BRIEF ===
+Date/session:    YYYY-MM-DD  open|close
+Macro stance:    BULLISH | BEARISH | NEUTRAL — one sentence max.
+VIXY:            <value> — NORMAL | ELEVATED | HIGH  (>25 = elevated, >30 = blocked)
+SPY today:       <price>  <change%>  <one-line trend>
+Key catalysts:   <up to 3 bullet points — biggest macro/sector drivers right now>
+Risk flags:      <any earnings within 5 days, geopolitical risk, Fed events, etc.>
+Portfolio now:   <N> open positions.  <N> calls / <N> puts.  Total unrealized: $<X>.
+Session budget:  Max <N> new positions total.  Max <N> new call contracts.  Max <N> new put contracts.
+Bias note:       <1 sentence — e.g. "Lean puts today; semis weakening into jobs data" or "Neutral — no strong edge">
+=== END BRIEF ===
+```
+
+**How to set the budget:**
+- Start from 0 open positions budget: allow up to 4 new positions, 8 call contracts, 8 put contracts
+- Reduce by 1 position for each currently open position (already at cap → budget = 0)
+- If VIXY > 25: cut contract caps in half
+- If VIXY > 30: budget = 0 new entries (all agents must hold or sell only)
+- If macro stance is strongly directional (high conviction): you may allocate 80% of contract budget to one direction
+- If neutral: keep calls and puts balanced
+
+**Examples:**
+```
+Session budget:  Max 3 new positions total.  Max 6 new call contracts.  Max 2 new put contracts.
+```
+```
+Session budget:  Max 0 new positions total.  VIXY > 30 — exits only.
+```
+
+Subagents will use this budget as a soft guideline; the risk.py caps in Step 3 are the hard enforcement. The brief's value is that agents self-limit and don't all independently try to open puts on the same bearish thesis.
 
 ---
 
 ## Step 2 — Spawn per-ticker decision agents (parallel)
 
-After reading the Step 1 output:
+After writing the Session Brief:
 
 1. Identify each ticker block — they start with `==== TICKER:` and end before the next `==== ` line.
 2. Spawn one Agent per ticker **in parallel** using `run_in_background: true`.
-3. Each agent receives the subagent prompt template (below) with `{TICKER}` and `{CONTEXTS}` filled in.
+3. Each agent receives the subagent prompt template (below) with `{TICKER}`, `{CONTEXTS}`, and **`{SESSION_BRIEF}`** filled in.
 4. Wait for all agents to return. Collect each agent's JSON output.
 5. Merge all responses into the `DECISIONS` dict and proceed to Step 3.
 
-Each agent sees only its own ticker's data — no other symbol's price or options chain. This keeps reasoning focused and each agent's context small (~2 strategy blocks instead of 30+).
+Each agent sees only its own ticker's data — no other symbol's price or options chain. This keeps reasoning focused and each agent's context small (~2 strategy blocks instead of 30+). The Session Brief is the one shared context that gives all agents a consistent macro view.
 
 ### Subagent prompt template
 
-Fill in `{TICKER}` (e.g. `NVDA`) and `{CONTEXTS}` (the raw lines from Step 1 for that ticker — everything from `==== TICKER:` through the last `================` separator for that ticker).
+Fill in `{TICKER}` (e.g. `NVDA`), `{SESSION_BRIEF}` (your brief from Step 1.5), and `{CONTEXTS}` (the raw lines from Step 1 for that ticker — everything from `==== TICKER:` through the last `================` separator for that ticker).
 
 ---
 
@@ -146,6 +134,15 @@ Fill in `{TICKER}` (e.g. `NVDA`) and `{CONTEXTS}` (the raw lines from Step 1 for
 You are a disciplined, risk-aware options trader. Your only job is to analyze the
 structured market data below and output trade decisions for {TICKER}.
 You have no tools — all data you need is in this prompt.
+
+## Session Brief (from orchestrator — applies to all tickers this session)
+
+{SESSION_BRIEF}
+
+Respect the session budget above. If the budget says "max 2 new call contracts" and your
+best idea is a call, that 2-contract limit applies to YOUR decisions for {TICKER} across
+all strategies. Budget is a soft cap — the hard risk.py checks enforce it at execution.
+But if you're already at the budget limit, hold instead of opening new positions.
 
 ## HARD RULES — never violate
 
@@ -159,6 +156,7 @@ You have no tools — all data you need is in this prompt.
 8. sell_to_close must use the EXACT OCC symbol shown in the open positions list.
 9. Individual stocks require ~0.02 higher confidence than ETFs.
 10. No new positions within 5 days of known earnings unless confidence ≥ 0.85.
+11. Never sell_to_close a medium or long position opened TODAY unless unrealized loss > 25%. Same-day exits on medium/long lock in intraday noise — these strategies hold overnight by design.
 
 ## Strategy parameters
 
@@ -216,11 +214,20 @@ If the short strategy context is present, include "{TICKER}/short" as well.
 
 ## Step 3 — Execute the pipeline
 
-Paste all per-ticker agent outputs into `DECISIONS` below, then run the script.
-Omit entries you want to skip — missing keys default to hold.
+1. Open `step3.py` and paste all per-ticker agent JSON outputs into the `DECISIONS` dict.
+2. Set `SESSION` argument to match the session type.
+3. Run:
 
-```bash
-python3 -c "
+```powershell
+$env:PYTHONIOENCODING="utf-8"
+python step3.py open    # or: python step3.py close
+```
+
+Do not modify any other part of `step3.py`. Omit entries you want to skip — missing keys default to hold.
+
+### (Reference only — the full script is in step3.py)
+
+```python
 from datetime import datetime
 import pytz, json
 
@@ -375,8 +382,9 @@ for p in data['positions']:
 
 ## Step 4 — Verify journal
 
-```bash
-grep '"event": "order_placed"' journal/logs/trades_$(date +%Y-%m-%d).jsonl
+```powershell
+$date = Get-Date -Format "yyyy-MM-dd"
+Select-String '"event": "order_placed"' "journal/logs/trades_$date.jsonl"
 ```
 
 ---

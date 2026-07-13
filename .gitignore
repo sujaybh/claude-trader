@@ -13,6 +13,24 @@ state/portfolio.json
 journal/logs/
 logs/
 
+# League experiment — live runtime data (not source)
+experiments/arms/
+experiments/snapshots/
+experiments/run_log.jsonl
+experiments/cron.log
+experiments/SCOREBOARD.md
+
+# League backtest — generated/rebuildable data (see experiments/rebuild_snapshot.py).
+# Every subdirectory under sim/ is a generated run tree (snapshots_master, cache,
+# run1, run2, arm1b_bt, any future run id — some reach 200k+ files); only the
+# narrative *.md reports directly under sim/ (BUILD_REPORT.md, DAYLOOP_PROGRESS.md)
+# are source-worthy, so this pattern deliberately does not use a wildcard on *.md.
+experiments/sim/*/
+experiments/sim/spread_model.json
+
+# Captured session stdout (debug logs, not source)
+*_output.txt
+
 # Claude Code local config
 .claude/
 

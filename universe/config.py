@@ -190,4 +190,124 @@ UNIVERSE: list[UniverseSymbol] = [
         skip_strategies=("short",),
         enabled=True,
     ),
+
+    # ── 50-ticker expansion (added 2026-07-09) ─────────────────────────────────
+    # Rationale: give the event-gated arms (8 Sniper, 9 Time Traveler) ~3x the
+    # earnings/event density and the menu arms (2, 10) richer candidate slates,
+    # WITHOUT touching Arm 0's cost — Arm 0 stays on its 8-ticker diet via
+    # .env TRADE_UNIVERSE (step1.py/step3.py restrict to it; freeze fetches ALL
+    # enabled names). Every name here is chosen for OPTIONS liquidity so the
+    # tradeability gate (spread/mid<=12%, bid>=$0.20) rarely rejects it. sector_etfs
+    # is set to an ETF that is itself in the universe (QQQ / SOXX / SMH) so the
+    # screener's sector-relative-strength benchmark actually resolves.
+    # NOTE: the run2 backtest snapshots cover only the original 17 tickers — a
+    # *historical* backtest of these 33 needs the Feb-Jun dataset rebuilt for them
+    # (the Time Machine bulk build). Until then, expansion is validated FORWARD on
+    # live paper. See experiments/design/STAGE0_FORWARD_TEST.md.
+
+    # Broad-market index ETFs (very liquid; QQQ mirrors SPY's all-strategy profile)
+    UniverseSymbol(ticker="QQQ", expiry_schedule="mwf", strike_radius_pct=0.012,
+                   peers=("SPY", "IWM", "DIA")),
+    UniverseSymbol(ticker="IWM", expiry_schedule="mwf", strike_radius_pct=0.020,
+                   peers=("SPY", "QQQ", "DIA"), skip_strategies=("short",)),
+    UniverseSymbol(ticker="DIA", expiry_schedule="mwf", strike_radius_pct=0.015,
+                   peers=("SPY", "QQQ", "IWM"), skip_strategies=("short",)),
+
+    # Megacap tech (deepest single-name options books in the market; QQQ benchmark)
+    UniverseSymbol(ticker="AAPL", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("MSFT", "GOOGL", "META"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="MSFT", expiry_schedule="weekly", strike_radius_pct=0.015,
+                   sector_etfs=("QQQ",), peers=("AAPL", "GOOGL", "AMZN"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="GOOGL", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("META", "MSFT", "AMZN"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="META", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("GOOGL", "AMZN", "NFLX"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="AMZN", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("MSFT", "GOOGL", "META"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="TSLA", expiry_schedule="weekly", strike_radius_pct=0.040,
+                   sector_etfs=("QQQ",), peers=("NVDA", "AMD", "META"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="NFLX", expiry_schedule="weekly", strike_radius_pct=0.015,
+                   sector_etfs=("QQQ",), peers=("META", "GOOGL", "AMZN"),
+                   skip_strategies=("short",)),
+
+    # More liquid semiconductors (SOXX/SMH benchmark)
+    UniverseSymbol(ticker="TXN", expiry_schedule="weekly", strike_radius_pct=0.025,
+                   sector_etfs=("SOXX", "SMH"), peers=("ADI", "MCHP", "NXPI"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="ADI", expiry_schedule="weekly", strike_radius_pct=0.025,
+                   sector_etfs=("SOXX", "SMH"), peers=("TXN", "MCHP", "NXPI"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="MCHP", expiry_schedule="weekly", strike_radius_pct=0.035,
+                   sector_etfs=("SOXX", "SMH"), peers=("ADI", "TXN", "NXPI"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="NXPI", expiry_schedule="weekly", strike_radius_pct=0.025,
+                   sector_etfs=("SOXX", "SMH"), peers=("TXN", "ADI", "MCHP"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="ASML", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("SOXX", "SMH"), peers=("AMAT", "LRCX", "KLAC"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="MPWR", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("SOXX", "SMH"), peers=("ADI", "TXN", "ON"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="TER", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("SOXX", "SMH"), peers=("AMAT", "LRCX", "KLAC"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="SWKS", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("SOXX", "SMH"), peers=("QCOM", "AVGO", "NXPI"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="GFS", expiry_schedule="weekly", strike_radius_pct=0.035,
+                   sector_etfs=("SOXX", "SMH"), peers=("TSM", "INTC", "ON"),
+                   skip_strategies=("short",)),
+
+    # Storage (MU complex)
+    UniverseSymbol(ticker="STX", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("SOXX", "SMH"), peers=("WDC", "MU"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="WDC", expiry_schedule="weekly", strike_radius_pct=0.035,
+                   sector_etfs=("SOXX", "SMH"), peers=("STX", "MU"),
+                   skip_strategies=("short",)),
+
+    # AI / enterprise software & hardware (QQQ benchmark; catalyst-rich for Arm 8/9)
+    UniverseSymbol(ticker="PLTR", expiry_schedule="weekly", strike_radius_pct=0.050,
+                   sector_etfs=("QQQ",), peers=("SNOW", "NOW", "CRWD"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="ORCL", expiry_schedule="weekly", strike_radius_pct=0.025,
+                   sector_etfs=("QQQ",), peers=("MSFT", "CRM", "NOW"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="CRM", expiry_schedule="weekly", strike_radius_pct=0.025,
+                   sector_etfs=("QQQ",), peers=("NOW", "ORCL", "ADBE"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="ADBE", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("CRM", "NOW", "INTU"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="NOW", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("CRM", "ORCL", "ADBE"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="INTU", expiry_schedule="weekly", strike_radius_pct=0.020,
+                   sector_etfs=("QQQ",), peers=("ADBE", "CRM", "NOW"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="DELL", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("QQQ",), peers=("SMCI", "NVDA", "ANET"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="SMCI", expiry_schedule="weekly", strike_radius_pct=0.050,
+                   sector_etfs=("QQQ",), peers=("DELL", "NVDA", "ANET"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="ANET", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("QQQ",), peers=("NVDA", "AVGO", "CRWD"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="CRWD", expiry_schedule="weekly", strike_radius_pct=0.030,
+                   sector_etfs=("QQQ",), peers=("PANW", "PLTR", "NOW"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="PANW", expiry_schedule="weekly", strike_radius_pct=0.025,
+                   sector_etfs=("QQQ",), peers=("CRWD", "NOW", "CRM"),
+                   skip_strategies=("short",)),
+    UniverseSymbol(ticker="SNOW", expiry_schedule="weekly", strike_radius_pct=0.040,
+                   sector_etfs=("QQQ",), peers=("PLTR", "NOW", "CRM"),
+                   skip_strategies=("short",)),
 ]
