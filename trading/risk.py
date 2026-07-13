@@ -106,6 +106,21 @@ class RiskChecker:
                 checks,
             )
 
+        # Directional concentration cap: no more than 8 contracts of the same type across the whole portfolio
+        if portfolio_state is not None:
+            direction = "call" if decision.action == "buy_call" else "put"
+            total_directional_qty = 0
+            for p in portfolio_state.positions:
+                parsed = _parse_occ(p.occ_symbol.upper())
+                if parsed and parsed[0] == direction:
+                    total_directional_qty += p.quantity
+            if total_directional_qty + (decision.quantity or 1) > 8:
+                return self._fail(
+                    f"Portfolio already has {total_directional_qty} {direction} contracts open — "
+                    f"adding {decision.quantity or 1} would exceed concentration cap of 8",
+                    checks,
+                )
+
         # Portfolio-level caps (global total and per-symbol)
         if portfolio_state is not None:
             total = portfolio_state.total_open_positions()

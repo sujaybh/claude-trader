@@ -221,3 +221,39 @@ Applied per symbol+strategy using strategy-specific thresholds:
 - SPY options expire Mon/Wed/Fri; individual stock options use Fridays only — controlled by `expiry_schedule` on each `UniverseSymbol`
 - Orders are tagged `client_order_id=investor-{strategy}-{action}-{timestamp}` for provenance
 - Use `TRADE_UNIVERSE=SPY` to run single-symbol mode during bring-up or debugging
+
+## Picking the right models for workflows and subagents
+
+Rankings, higher = better. Cost reflects what I actually pay (OpenAI has really generous
+limits), not list price. Intelligence is how hard a problem you can hand the model
+unsupervised. Taste covers UI/UX, code quality, API design, and copy.
+
+| model    | cost | intelligence | taste |
+|----------|------|--------------|-------|
+| gpt-5.5  | 9    | 8            | 5     |
+| sonnet-5 | 5    | 5            | 7     |
+| opus-4.8 | 4    | 7            | 8     |
+| fable-5  | 2    | 9            | 9     |
+
+How to apply:
+- These are defaults, not limits. You have standing permission to override them: if a cheaper model's output doesn't meet the bar, rerun or redo the work with a smarter model without asking. Judge the output, not the price tag. Escalating costs less than shipping mediocre work.
+- Cost is a tie-breaker only; when axes conflict for anything that ships, intelligence > taste > cost.
+- Bulk/mechanical work (clear-spec implementation, data analysis, migrations): gpt-5.5 — it's effectively free.
+- Anything user-facing (UI, copy, API design) needs taste ≥ 7.
+- Reviews of plans/implementations: fable-5 or opus-4.8, optionally gpt-5.5 as an extra independent perspective.
+- Never use Haiku.
+- Mechanics: gpt-5.5 is only reachable through the Codex CLI — `codex exec` / `codex review` (my ~/.codex/config.toml defaults to gpt-5.5). Use the codex-implementation, codex-review, and codex-computer-use skills; for work they don't cover (investigation, data analysis), run `codex exec -s read-only` directly with a self-contained prompt.
+- Claude models (sonnet-5, opus-4.8, fable-5) run via the Agent/Workflow model parameter.
+
+Using gpt-5.5 inside workflows and subagents (the model parameter only takes Claude models, so use a wrapper):
+- codex is installed inside WSL (Ubuntu, via nvm) — it is not on the native Windows PATH. Never call `codex` directly from PowerShell/Git Bash; always go through WSL.
+- Don't invoke codex as a one-line `wsl bash -lc '...'` string. The PowerShell → wsl.exe → bash hop mangles quoting once the command has nested quotes and a path with spaces in it (this project's own path, `.../Sujay Bhilegaonkar/...`, triggers it) — it fails intermittently with a bare `No such file or directory (os error 2)` that has nothing to do with codex itself.
+- Reliable pattern: write the command to a throwaway `.sh` file under the Windows-mounted project path, then run `wsl bash "/mnt/c/<windows-path-no-drive-colon>/scratch.sh"`. Delete the scratch file after. The script should:
+  1. `source "$HOME/.profile"` first — this is what puts `node`/`codex` on PATH in a non-interactive shell (see below).
+  2. Call codex like: `codex exec -s read-only -C "/mnt/c/<windows-path-no-drive-colon>" "<self-contained prompt>" < /dev/null`
+     - Always redirect `< /dev/null`. Without it, codex checks whether stdin is piped and may block waiting to append it to the prompt — this looks like a hang but isn't.
+     - Always pass `-C "/mnt/c/..."` pointing at the actual project directory. WSL's default cwd is the Linux home dir, not the Windows project folder, and codex's workdir affects what it can read/write.
+     - Use `-s read-only` for investigation/analysis; use `-s workspace-write` if the task needs to edit files in that directory.
+- Real model calls take 20-60s. Give the Bash call a timeout of at least 60000ms (or run it in the background) — don't treat 10-20s of silence as a hang and kill it.
+- Why `.profile` and not `.bashrc`: `~/.bashrc` bails out early for non-interactive shells (`case $- in *i*) ;; *) return;; esac`), so nvm's PATH setup there never runs for scripted calls. `~/.profile` has no such guard and is sourced by login shells regardless of interactivity, so nvm's PATH export was added there instead (`export PATH="$HOME/.nvm/versions/node/v22.23.1/bin:$PATH"`). If node is ever upgraded via nvm, that line needs the version bumped too.
+- Spawn a thin Claude wrapper agent with `model: 'sonnet', effort: 'low'` whose prompt instructs it to: write a self-contained codex prompt (no references to context the wrapper doesn't have), run it via the script pattern above, and return codex's final answer verbatim to the caller.

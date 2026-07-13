@@ -48,7 +48,7 @@ def _find_contract(
 
 
 def _client_order_id(strategy: str, action: str) -> str:
-    ts = datetime.now(ET).strftime("%Y%m%d%H%M%S")
+    ts = datetime.now(ET).strftime("%Y%m%d%H%M%S%f")
     return f"investor-{strategy}-{action}-{ts}"
 
 
@@ -67,21 +67,35 @@ def execute_decision(
         if not decision.close_symbol:
             log.error("sell_to_close missing close_symbol")
             return None
-        qty = 1
+        qty = None
         positions = client.get_all_positions()
         for p in positions:
             if p.symbol == decision.close_symbol:
                 qty = int(float(p.qty))
                 break
-        order_req = MarketOrderRequest(
-            symbol=decision.close_symbol,
-            qty=qty,
-            side=OrderSide.SELL,
-            time_in_force=TimeInForce.DAY,
-            client_order_id=_client_order_id(strategy, "sell"),
-        )
-        log.info("Closing [%s] position: %s x%s", strategy, decision.close_symbol, qty)
-        return client.submit_order(order_req)
+        if qty is None:
+            log.warning(
+                "sell_to_close: position %s not found in Alpaca live positions — skipping to avoid uncovered sell",
+                decision.close_symbol,
+            )
+            return None
+        log.info("Closing [%s] position via close_position: %s x%s", strategy, decision.close_symbol, qty)
+        try:
+            return client.close_position(decision.close_symbol)
+        except Exception as e:
+            log.error("close_position failed for %s: %s — falling back to submit_order", decision.close_symbol, e)
+            order_req = MarketOrderRequest(
+                symbol=decision.close_symbol,
+                qty=qty,
+                side=OrderSide.SELL,
+                time_in_force=TimeInForce.DAY,
+                client_order_id=_client_order_id(strategy, "sell"),
+            )
+            try:
+                return client.submit_order(order_req)
+            except Exception as e2:
+                log.error("submit_order also failed for %s: %s — skipping", decision.close_symbol, e2)
+                return None
 
     # ── Buy call or put ────────────────────────────────────────────────────
     if decision.expiration is None or decision.strike is None or decision.quantity is None:

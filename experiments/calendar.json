@@ -1,0 +1,8 @@
+{
+  "earnings": {},
+  "macro": [
+    {"date": "2026-07-15", "event": "CPI"},
+    {"date": "2026-07-28", "event": "FOMC"},
+    {"date": "2026-08-07", "event": "NFP"}
+  ]
+}
